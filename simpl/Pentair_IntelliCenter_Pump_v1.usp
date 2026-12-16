@@ -1,0 +1,129 @@
+/*
+Dealer Name:  Koala T Design
+Programmer:  info@koalatdesign.com
+Comments:
+*/
+#SYMBOL_NAME "Pentair IntelliCenter Pump Feedback v1"
+#DEFAULT_VOLATILE
+#ENABLE_STACK_CHECKING
+#ENABLE_TRACE
+
+#USER_SIMPLSHARP_LIBRARY "Pentair-IntelliCenter"
+
+#HELP_BEGIN
+================================================================================
+Pentair IntelliCenter Pump Feedback v1 (SIMPL# / 3-Series & 4-Series)
+================================================================================
+
+OVERVIEW
+--------
+Companion module to the main Pentair IntelliCenter Engine. Discovers and
+monitors a single variable-speed / variable-flow pump (IntelliFlo VS, VF, VSF)
+without opening an extra TCP connection.
+
+PARAMETERS
+----------
+MainModuleId - Matches the registered ID of the main Engine module (Default: 1d).
+PumpNumber   - 1-based discovered pump index (1d-16d, sorted by Pentair OBJNAM).
+
+OUTPUTS
+-------
+pumpAvailableFb - High when the pump index is discovered on the panel.
+pumpRunningFb   - High when the pump is actively running (STATUS = 10 / ON).
+pumpRpmFb       - Live pump speed in RPM.
+pumpWattsFb     - Live pump power draw in Watts (PWR).
+pumpGpmFb       - Live flow rate in GPM (VSF/VF pumps; 0d on VS-only models).
+pumpName$       - Friendly pump name (SNAME).
+pumpSubtype$    - Pump subtype string (SPEED, FLOW, VSF).
+#HELP_END
+
+// -----------------------------------------------------------------------------
+// Outputs
+// -----------------------------------------------------------------------------
+
+DIGITAL_OUTPUT _SKIP_, _SKIP_, pumpAvailableFb;
+DIGITAL_OUTPUT pumpRunningFb;
+
+ANALOG_OUTPUT pumpRpmFb;
+ANALOG_OUTPUT pumpWattsFb;
+ANALOG_OUTPUT pumpGpmFb;
+
+STRING_OUTPUT pumpName$;
+STRING_OUTPUT pumpSubtype$;
+
+// -----------------------------------------------------------------------------
+// Parameters
+// -----------------------------------------------------------------------------
+
+INTEGER_PARAMETER MainModuleId;
+INTEGER_PARAMETER PumpNumber;
+
+#BEGIN_PARAMETER_PROPERTIES MainModuleId
+    propValidUnits = unitDecimal;
+    propDefaultValue = 1d;
+#END_PARAMETER_PROPERTIES
+
+#BEGIN_PARAMETER_PROPERTIES PumpNumber
+    propValidUnits = unitDecimal;
+    propDefaultValue = 1d;
+#END_PARAMETER_PROPERTIES
+
+// -----------------------------------------------------------------------------
+// Globals & Event Handlers
+// -----------------------------------------------------------------------------
+
+IntelliCenterPumpModule myPump;
+
+EVENTHANDLER OnAvailableChangeHandler(IntelliCenterPumpModule sender, UshortEventArgs args)
+{
+    pumpAvailableFb = args.Value;
+}
+
+EVENTHANDLER OnRunningChangeHandler(IntelliCenterPumpModule sender, UshortEventArgs args)
+{
+    pumpRunningFb = args.Value;
+}
+
+EVENTHANDLER OnRpmChangeHandler(IntelliCenterPumpModule sender, UshortEventArgs args)
+{
+    pumpRpmFb = args.Value;
+}
+
+EVENTHANDLER OnWattsChangeHandler(IntelliCenterPumpModule sender, UshortEventArgs args)
+{
+    pumpWattsFb = args.Value;
+}
+
+EVENTHANDLER OnGpmChangeHandler(IntelliCenterPumpModule sender, UshortEventArgs args)
+{
+    pumpGpmFb = args.Value;
+}
+
+EVENTHANDLER OnNameChangeHandler(IntelliCenterPumpModule sender, StringEventArgs args)
+{
+    pumpName$ = args.Value;
+}
+
+EVENTHANDLER OnSubtypeChangeHandler(IntelliCenterPumpModule sender, StringEventArgs args)
+{
+    pumpSubtype$ = args.Value;
+}
+
+// -----------------------------------------------------------------------------
+// Main
+// -----------------------------------------------------------------------------
+
+FUNCTION Main()
+{
+    WaitForInitializationComplete();
+
+    REGISTEREVENT(myPump, OnAvailableChange, OnAvailableChangeHandler);
+    REGISTEREVENT(myPump, OnRunningChange, OnRunningChangeHandler);
+    REGISTEREVENT(myPump, OnRpmChange, OnRpmChangeHandler);
+    REGISTEREVENT(myPump, OnWattsChange, OnWattsChangeHandler);
+    REGISTEREVENT(myPump, OnGpmChange, OnGpmChangeHandler);
+    REGISTEREVENT(myPump, OnNameChange, OnNameChangeHandler);
+    REGISTEREVENT(myPump, OnSubtypeChange, OnSubtypeChangeHandler);
+
+    myPump.Initialize(MainModuleId, PumpNumber);
+}

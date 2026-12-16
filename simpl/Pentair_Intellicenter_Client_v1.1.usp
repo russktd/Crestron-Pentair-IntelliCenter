@@ -1,0 +1,993 @@
+/*
+Dealer Name:  Koala T Design
+Programmer:  info@koalatdesign.com
+Comments:
+*/
+#SYMBOL_NAME "Pentair Intellicenter Client v1.1"
+#DEFAULT_VOLATILE
+#ENABLE_STACK_CHECKING
+#ENABLE_TRACE
+
+#USER_SIMPLSHARP_LIBRARY "Pentair-IntelliCenter"
+
+#HELP_BEGIN
+================================================================================
+Pentair IntelliCenter Client (SIMPL# / 3-Series & 4-Series)
+================================================================================
+
+OVERVIEW
+--------
+Provides two-way IP control and real-time feedback for Pentair IntelliCenter
+pool and spa automation systems over local TCP (default port 6681) using
+newline-delimited JSON. No local authentication is required.
+
+On connection, the module automatically discovers system topology (Bodies,
+Heaters, Physical Circuits, Feature Circuits, Circuit/Light Groups, Pumps, Air
+Sensor, IntelliChlor, and IntelliChem) and subscribes to asynchronous
+NotifyList push updates in paced batches. Pentair internal/virtual circuits
+(X* and _*) are automatically filtered out.
+
+Multiple IntelliCenter systems are supported in the same program by assigning
+each Core Client instance (and its associated Circuit/Pump child modules) a
+unique ModuleID.
+
+All outbound commands are serialized through a single-in-flight request queue
+with a 30-second keepalive and automatic reconnection on socket loss.
+
+================================================================================
+PARAMETERS
+================================================================================
+IPAddressOrHostname
+    IP address or hostname of the Pentair IntelliCenter controller.
+
+Port
+    TCP port for IntelliCenter JSON communication. Default: 6681d.
+
+ReconnectDelaySec
+    Delay in seconds between automatic reconnect attempts if the TCP connection
+    drops. Default: 5d.
+
+DefaultHybridHeatMode
+    Default HTMODE value automatically sent when selecting a mode-capable ETi
+    Hybrid heater via body1SelectHeater / body2SelectHeater or bodyHeaterSet:
+      7d  - Gas Only
+      8d  - Heat Pump
+      9d  - Hybrid (Default)
+      10d - Dual
+    Ignored for standard single-mode heaters (Gas, Solar, standard UltraTemp).
+
+ModuleID
+    Unique instance ID (1d-255d, default 1d) linking child Circuit Control and
+    Pump Control modules to this Core Client. Must be unique per IntelliCenter
+    controller in multi-system programs.
+
+================================================================================
+DIGITAL INPUTS
+================================================================================
+Connect
+    Pulse to open the TCP connection, run hardware discovery, and subscribe to
+    live updates.
+
+Disconnect
+    Pulse to close the TCP connection, stop reconnects, and clear active
+    feedback outputs.
+
+RefreshConfig
+    Pulse while connected to clear cached topology, re-run full hardware
+    discovery, and re-subscribe to all objects.
+
+MasterOff
+    Pulse to turn OFF all discovered bodies, physical circuits, feature
+    circuits, and group circuits (sent in paced batches).
+
+DebugEnable
+    Hold high to print topology counts and live parameter changes
+    (objnam.key = value) to Crestron Text Console. Release to disable.
+
+body1HeaterOff / body2HeaterOff
+    Pulse to disable heating (BODY.HTSRC = "00000") for Body 1 (Pool) or
+    Body 2 (Spa).
+
+body1SelectHeater[1..8] / body2SelectHeater[1..8]
+    Pulse to select heater slot 1-8 for Body 1 or Body 2 (writes BODY.HTSRC).
+    If the selected heater supports hybrid modes (bodyXHeaterSupportsModeFb[i]
+    is high), DefaultHybridHeatMode (7-10) is automatically included as
+    BODY.HTMODE in the same command.
+
+featureCircuitOn[1..30] / featureCircuitOff[1..30]
+    Pulse to turn the corresponding Feature Circuit ON or OFF.
+
+groupCircuitOn[1..30] / groupCircuitOff[1..30]
+    Pulse to turn the corresponding Circuit Group or Light Group ON or OFF.
+
+circuitOn[1..60] / circuitOff[1..60]
+    Pulse to turn the corresponding physical Circuit ON or OFF.
+
+bodySuperChlorOn[1..2] / bodySuperChlorOff[1..2]
+    Pulse to enable or disable Super Chlorination on the IntelliChlor assigned
+    to Body 1 or Body 2.
+
+bodyLotempUp[1..2] / bodyLotempDown[1..2]
+    Pulse to increment or decrement the heating setpoint (LOTMP) by 1 degree
+    (clamped to 40-104).
+
+bodyHitempUp[1..2] / bodyHitempDown[1..2]
+    Pulse to increment or decrement the cooling setpoint (HITMP) by 1 degree
+    (clamped to 40-104).
+
+================================================================================
+ANALOG INPUTS
+================================================================================
+EnableChemReporting
+    Set to 1d to subscribe to IntelliChlor and IntelliChem telemetry; 0d
+    disables chemistry subscriptions to reduce traffic. If changed while
+    connected, pulse RefreshConfig to apply.
+
+bodyOnOffSet[1..2]
+    Set to 1d to turn the body ON, 0d to turn OFF. Body 1 is typically Pool;
+    Body 2 is Spa.
+
+bodyHeaterSet[1..2]
+    Analog alternative to body1SelectHeater / body2SelectHeater and
+    body1HeaterOff / body2HeaterOff. Selects which heater slot is active for
+    Body 1 (Pool) or Body 2 (Spa) by its 1-based slot index (writes BODY.HTSRC):
+      0d     - Heating OFF (HTSRC = "00000")
+      1d     - Selects Heater 1 (e.g., Gas Heater)
+      2d..8d - Selects Heaters 2-8 if installed (e.g., UltraTemp, Solar)
+    Automatically applies DefaultHybridHeatMode when selecting a hybrid heater.
+
+body1HeaterMode[1..8] / body2HeaterMode[1..8]
+    Optional explicit mode override for multi-mode ETi Hybrid heaters where
+    bodyXHeaterSupportsModeFb[i] is high (1). The array index [1..8]
+    corresponds to the heater slot, and the analog value selects the mode:
+      0d  - Heating OFF (BODY.HTSRC = "00000")
+      7d  - Selects Heater + sets BODY.HTMODE = 7  (Gas Only)
+      8d  - Selects Heater + sets BODY.HTMODE = 8  (Heat Pump Only)
+      9d  - Selects Heater + sets BODY.HTMODE = 9  (Hybrid)
+      10d - Selects Heater + sets BODY.HTMODE = 10 (Dual - Gas + Heat Pump)
+    Note: Exact integer mappings can vary by hybrid model and firmware. Hold
+    DebugEnable high and change modes on the Pentair panel to verify in Text
+    Console.
+
+bodyLotmpSet[1..2]
+    Directly sets the heating setpoint (LOTMP).
+
+bodyHitmpSet[1..2]
+    Directly sets the cooling setpoint (HITMP) for heat/cool heat pumps and
+    chillers.
+
+bodyChlorPrimSet[1..2]
+    Sets IntelliChlor primary body sanitizer output percentage (0d-100d).
+
+bodyChlorSecSet[1..2]
+    Sets IntelliChlor secondary body sanitizer output percentage (0d-100d).
+
+bodyChemPhSet[1..2]
+    Sets IntelliChem pH setpoint. Accepts scaled integer values:
+    values >= 100 are divided by 100 (e.g., 740d -> "7.40");
+    values 15-99 are divided by 10 (e.g., 74d -> "7.4").
+
+bodyChemOrpSet[1..2]
+    Sets IntelliChem ORP setpoint in mV.
+
+bodyChemCalcSet[1..2]
+    Sets IntelliChem Calcium Hardness value.
+
+bodyChemCyacidSet[1..2]
+    Sets IntelliChem Cyanuric Acid value.
+
+bodyChemAlkSet[1..2]
+    Sets IntelliChem Total Alkalinity value.
+
+================================================================================
+SERIAL INPUTS
+================================================================================
+ucmd$
+    Utility command input. Supported strings:
+      "REFRESH" or "REINIT" - Re-runs full discovery and subscriptions.
+      "DEBUG ON" / "DEBUG OFF" - Toggles Text Console debug output.
+      Raw JSON (starting with "{") - Enqueues a custom IntelliCenter JSON
+      command directly through the request scheduler.
+
+================================================================================
+DIGITAL OUTPUTS
+================================================================================
+connectedFb
+    High while the TCP socket is connected to IntelliCenter.
+
+configBusyFb
+    High during hardware discovery and initial batch subscriptions; drops low
+    once initial state feedback is populated.
+
+serviceModeFb
+    High when the IntelliCenter panel is in Service or Timeout mode; low during
+    normal (ON/READY/AUTO) operation.
+
+unitsMetricFb
+    High when the panel is set to Metric (Celsius); low for English (Fahrenheit).
+
+body1HeaterOffFb / body2HeaterOffFb
+    High when no heater is selected (HTSRC = "00000") for Body 1 or Body 2.
+
+body1HeaterSelectedFb[1..8] / body2HeaterSelectedFb[1..8]
+    High for the currently selected heater slot (1-8) on Body 1 or Body 2.
+
+featureCircuitAvailableFb[1..30] / featureCircuitOnFb[1..30]
+    Indicates whether the Feature Circuit slot is discovered and currently ON.
+
+groupCircuitAvailableFb[1..30] / groupCircuitOnFb[1..30]
+    Indicates whether the Group Circuit slot is discovered and currently ON.
+
+circuitAvailableFb[1..60] / circuitOnFb[1..60]
+    Indicates whether the physical Circuit slot is discovered and currently ON.
+
+body1HeaterAvailableFb[1..8] / body2HeaterAvailableFb[1..8]
+    High if a heater is assigned to that slot for Body 1 or Body 2.
+
+body1HeaterSupportsModeFb[1..8] / body2HeaterSupportsModeFb[1..8]
+    High if the heater in that slot is an ETi Hybrid (SUBTYP = HYBRID) that
+    supports HTMODE values 7-10. Low for standard Gas, Solar, and UltraTemp
+    heaters.
+
+bodyChlorDefined[1..2] / bodySuperchlorFb[1..2]
+    Indicates whether an IntelliChlor is assigned and if Super Chlor is active.
+
+bodyChlorErr*[1..2]
+    IntelliChlor fault flags: Device, Salt Low, Very Low Salt, Current,
+    Voltage, and Comms.
+
+bodyChemDefined[1..2]
+    High if an IntelliChem controller is assigned to the body.
+
+bodyChemErr*[1..2]
+    IntelliChem fault flags: No Flow, pH High/Low, ORP High/Low, pH/ORP
+    Container, Probe, pH Lockout, pH/ORP Feed Limit, Invalid, Comms, RS485,
+    Memory, and Calibration.
+
+================================================================================
+ANALOG OUTPUTS
+================================================================================
+body1SelectedHeater / body2SelectedHeater
+    Currently selected heater index (1d-8d) for Body 1 or Body 2, or 0d if off.
+
+airTempFb
+    Current air temperature (signed integer; supports negative temperatures).
+
+bodyOnOff[1..2]
+    Current body state: 1d = ON, 0d = OFF.
+
+bodyTemp[1..2]
+    Current water temperature for Body 1 and Body 2.
+
+bodyLotmp[1..2] / bodyHitmp[1..2]
+    Current heating (LOTMP) and cooling (HITMP) setpoints.
+
+body1HeaterModeFb[1..8] / body2HeaterModeFb[1..8]
+    Current operating mode for the active heater on Body 1 or Body 2.
+
+bodyChlorPrimFb[1..2] / bodyChlorSecFb[1..2] / bodyChlorSaltFb[1..2]
+    IntelliChlor primary %, secondary %, and salt reading (PPM).
+
+bodyChemPhsetFb[1..2] / bodyChemPhreadFb[1..2]
+    IntelliChem pH setpoint and reading scaled by 100 (e.g., 745d = 7.45 pH).
+
+bodyChemSatindexFb[1..2]
+    Langelier Saturation Index scaled by 100 as a signed integer
+    (e.g., -25d = -0.25).
+
+bodyChem*Fb[1..2] / bodyChemH20Temp[1..2]
+    Live IntelliChem telemetry: tank levels, feed status, feed time/volume,
+    ORP setpoint/reading, Calcium, Cyanuric Acid, Alkalinity, Salt, and
+    water temperature.
+
+================================================================================
+SERIAL OUTPUTS
+================================================================================
+airTempStatusFb$
+    Air temperature sensor status string (e.g., "OK").
+
+featureCircuitName$[1..30]
+    Friendly name (SNAME) of each discovered Feature Circuit.
+
+groupCircuitName$[1..30]
+    Friendly name of each discovered Circuit Group or Light Group.
+
+circuitName$[1..60]
+    Friendly name of each discovered physical Circuit.
+
+bodyName[1..2]
+    Friendly name of Body 1 (Pool) and Body 2 (Spa).
+
+bodyHtmode[1..2] / bodySrctype[1..2]
+    Current heat mode and heater source type strings reported by each body.
+
+body1HeaterNameFb[1..8] / body2HeaterNameFb[1..8]
+    Friendly name of each heater assigned to Body 1 or Body 2.
+
+bodyChlorSNAME$Fb[1..2] / bodyChlorTimoutFb[1..2]
+    IntelliChlor friendly name and Super Chlorination timeout string.
+
+bodyChemSNAME$Fb[1..2]
+    IntelliChem controller friendly name.
+#HELP_END
+
+// -----------------------------------------------------------------------------
+// Inputs
+// -----------------------------------------------------------------------------
+
+DIGITAL_INPUT _SKIP_, _SKIP_, _SKIP_, _SKIP_, _SKIP_,Connect;
+DIGITAL_INPUT Disconnect;
+DIGITAL_INPUT RefreshConfig;
+DIGITAL_INPUT MasterOff;
+DIGITAL_INPUT DebugEnable;
+DIGITAL_INPUT body1HeaterOff;
+DIGITAL_INPUT body2HeaterOff;
+
+DIGITAL_INPUT featureCircuitOn[30];
+DIGITAL_INPUT featureCircuitOff[30];
+DIGITAL_INPUT groupCircuitOn[30];
+DIGITAL_INPUT groupCircuitOff[30];
+DIGITAL_INPUT bodySuperChlorOn[2];
+DIGITAL_INPUT bodySuperChlorOff[2];
+DIGITAL_INPUT bodyLotempUp[2];
+DIGITAL_INPUT bodyLotempDown[2];
+DIGITAL_INPUT bodyHitempUp[2];
+DIGITAL_INPUT bodyHitempDown[2];
+DIGITAL_INPUT circuitOn[60];
+DIGITAL_INPUT circuitOff[60];
+DIGITAL_INPUT body1SelectHeater[8];
+DIGITAL_INPUT body2SelectHeater[8];
+
+STRING_INPUT ucmd$[255];
+ANALOG_INPUT EnableChemReporting;
+ANALOG_INPUT bodyOnOffSet[2];
+ANALOG_INPUT bodyHeaterSet[2];
+ANALOG_INPUT bodyLotmpSet[2];
+ANALOG_INPUT bodyHitmpSet[2];
+ANALOG_INPUT bodyChlorPrimSet[2];
+ANALOG_INPUT bodyChlorSecSet[2];
+ANALOG_INPUT bodyChemPhSet[2];
+ANALOG_INPUT bodyChemOrpSet[2];
+ANALOG_INPUT bodyChemCalcSet[2];
+ANALOG_INPUT bodyChemCyacidSet[2];
+ANALOG_INPUT bodyChemAlkSet[2];
+ANALOG_INPUT body1HeaterMode[8];
+ANALOG_INPUT body2HeaterMode[8];
+
+
+
+// -----------------------------------------------------------------------------
+// Outputs
+// -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// Single Outputs (Must come before ANY array output in SIMPL+)
+// -----------------------------------------------------------------------------
+
+DIGITAL_OUTPUT _SKIP_, _SKIP_, _SKIP_, _SKIP_, _SKIP_,connectedFb;
+DIGITAL_OUTPUT configBusyFb;
+DIGITAL_OUTPUT serviceModeFb;
+DIGITAL_OUTPUT unitsMetricFb;
+DIGITAL_OUTPUT body1HeaterOffFb;
+DIGITAL_OUTPUT body2HeaterOffFb;
+
+ANALOG_OUTPUT body1SelectedHeater;
+ANALOG_OUTPUT body2SelectedHeater;
+ANALOG_OUTPUT airTempFb;
+
+STRING_OUTPUT airTempStatusFb$;
+
+// -----------------------------------------------------------------------------
+// Digital Array Outputs
+// -----------------------------------------------------------------------------
+
+DIGITAL_OUTPUT featureCircuitOnFb[30];
+DIGITAL_OUTPUT featureCircuitAvailableFb[30];
+DIGITAL_OUTPUT groupCircuitOnFb[30];
+DIGITAL_OUTPUT groupCircuitAvailableFb[30];
+DIGITAL_OUTPUT circuitAvailableFb[60];
+
+DIGITAL_OUTPUT body1HeaterAvailableFb[8];
+DIGITAL_OUTPUT body2HeaterAvailableFb[8];
+DIGITAL_OUTPUT body1HeaterSupportsModeFb[8];
+DIGITAL_OUTPUT body2HeaterSupportsModeFb[8];
+
+DIGITAL_OUTPUT bodyChlorDefined[2];
+DIGITAL_OUTPUT bodySuperchlorFb[2];
+DIGITAL_OUTPUT bodyChlorErrDevice[2];
+DIGITAL_OUTPUT bodyChlorErrSaltlo[2];
+DIGITAL_OUTPUT bodyChlorErrVerylo[2];
+DIGITAL_OUTPUT bodyChlorErrCurrent[2];
+DIGITAL_OUTPUT bodyChlorErrVoltage[2];
+DIGITAL_OUTPUT bodyChlorErrComms[2];
+
+DIGITAL_OUTPUT bodyChemDefined[2];
+DIGITAL_OUTPUT bodyChemErrNoFlow[2];
+DIGITAL_OUTPUT bodyChemErrPhHi[2];
+DIGITAL_OUTPUT bodyChemErrPhLo[2];
+DIGITAL_OUTPUT bodyChemErrOrpHi[2];
+DIGITAL_OUTPUT bodyChemErrOrpLo[2];
+DIGITAL_OUTPUT bodyChemErrPhCont[2];
+DIGITAL_OUTPUT bodyChemErrOrpCont[2];
+DIGITAL_OUTPUT bodyChemErrProbe[2];
+DIGITAL_OUTPUT bodyChemErrPhlock[2];
+DIGITAL_OUTPUT bodyChemErrPhfed[2];
+DIGITAL_OUTPUT bodyChemErrOrpfed[2];
+DIGITAL_OUTPUT bodyChemErrInvalid[2];
+DIGITAL_OUTPUT bodyChemErrComms[2];
+DIGITAL_OUTPUT bodyChemErrRs485[2];
+DIGITAL_OUTPUT bodyChemErrMemory[2];
+DIGITAL_OUTPUT bodyChemErrCalib[2];
+DIGITAL_OUTPUT circuitOnFb[60];
+DIGITAL_OUTPUT body1HeaterSelectedFb[8];
+DIGITAL_OUTPUT body2HeaterSelectedFb[8];
+// -----------------------------------------------------------------------------
+// Analog Array Outputs
+// -----------------------------------------------------------------------------
+
+ANALOG_OUTPUT bodyOnOff[2];
+ANALOG_OUTPUT bodyLotmp[2];
+ANALOG_OUTPUT bodyHitmp[2];
+ANALOG_OUTPUT bodyTemp[2];
+
+ANALOG_OUTPUT body1HeaterModeFb[8];
+ANALOG_OUTPUT body2HeaterModeFb[8];
+
+ANALOG_OUTPUT bodyChlorPrimFb[2];
+ANALOG_OUTPUT bodyChlorSecFb[2];
+ANALOG_OUTPUT bodyChlorSaltFb[2];
+
+ANALOG_OUTPUT bodyChemPhsetFb[2];
+ANALOG_OUTPUT bodyChemPhreadFb[2];
+ANALOG_OUTPUT bodyChemPhtnkFb[2];
+ANALOG_OUTPUT bodyChemPhfeedFb[2];
+ANALOG_OUTPUT bodyChemPhfedtmFb[2];
+ANALOG_OUTPUT bodyChemPhfedvolFb[2];
+ANALOG_OUTPUT bodyChemOrpsetFb[2];
+ANALOG_OUTPUT bodyChemOrpreadFb[2];
+ANALOG_OUTPUT bodyChemOrptnkFb[2];
+ANALOG_OUTPUT bodyChemOrpfeedFb[2];
+ANALOG_OUTPUT bodyChemOrpfedtmFb[2];
+ANALOG_OUTPUT bodyChemOrpfedvolFb[2];
+ANALOG_OUTPUT bodyChemCalcFb[2];
+ANALOG_OUTPUT bodyChemCyacidFb[2];
+ANALOG_OUTPUT bodyChemAlkFb[2];
+ANALOG_OUTPUT bodyChemSatindexFb[2];
+ANALOG_OUTPUT bodyChemSaltFb[2];
+ANALOG_OUTPUT bodyChemH20Temp[2];
+
+// -----------------------------------------------------------------------------
+// Serial Array Outputs
+// -----------------------------------------------------------------------------
+
+STRING_OUTPUT featureCircuitName$[30];
+STRING_OUTPUT groupCircuitName$[30];
+STRING_OUTPUT circuitName$[60];
+
+STRING_OUTPUT bodyHtmode[2];
+STRING_OUTPUT bodySrctype[2];
+STRING_OUTPUT bodyName[2];
+
+STRING_OUTPUT body1HeaterNameFb[8];
+STRING_OUTPUT body2HeaterNameFb[8];
+
+STRING_OUTPUT bodyChlorSNAME$Fb[2];
+STRING_OUTPUT bodyChlorTimoutFb[2];
+
+STRING_OUTPUT bodyChemSNAME$Fb[2];
+
+// -----------------------------------------------------------------------------
+// Parameters
+// -----------------------------------------------------------------------------
+
+STRING_PARAMETER IPAddressOrHostname[100];
+INTEGER_PARAMETER Port;
+INTEGER_PARAMETER ReconnectDelaySec;
+INTEGER_PARAMETER ModuleID;
+INTEGER_PARAMETER DefaultHybridHeatMode;
+
+#BEGIN_PARAMETER_PROPERTIES IPAddressOrHostname
+    propValidUnits = unitString;
+    propDefaultValue = "192.168.1.100";
+#END_PARAMETER_PROPERTIES
+
+#BEGIN_PARAMETER_PROPERTIES Port
+    propValidUnits = unitDecimal;
+    propDefaultValue = 6681d;
+#END_PARAMETER_PROPERTIES
+
+#BEGIN_PARAMETER_PROPERTIES ReconnectDelaySec
+    propValidUnits = unitDecimal;
+    propDefaultValue = 5d;
+#END_PARAMETER_PROPERTIES
+
+#BEGIN_PARAMETER_PROPERTIES ModuleID
+    propValidUnits = unitDecimal;
+    propDefaultUnit = unitDecimal;
+    propBounds = 1d, 255d;
+    propDefaultValue = 1d;
+    propShortDescription = "Unique ID (1-255) linking child modules to this IntelliCenter client.";
+#END_PARAMETER_PROPERTIES
+
+#BEGIN_PARAMETER_PROPERTIES DefaultHybridHeatMode
+    propValidUnits = unitDecimal;
+    propDefaultUnit = unitDecimal;
+    propDefaultValue = 9d;
+    propList = { 7d, "Gas Only" }, { 8d, "Heat Pump" }, { 9d, "Hybrid" }, { 10d, "Dual" };
+#END_PARAMETER_PROPERTIES
+
+
+// -----------------------------------------------------------------------------
+// Globals
+// -----------------------------------------------------------------------------
+
+IntelliCenterSimplPlusModule myPc;
+STRING gsLastAirStatus$[50];
+
+// -----------------------------------------------------------------------------
+// Input Events
+// -----------------------------------------------------------------------------
+
+PUSH Connect { myPc.Initialize(IPAddressOrHostname, Port, ReconnectDelaySec); }
+PUSH Disconnect { myPc.Shutdown(); }
+PUSH RefreshConfig { myPc.RefreshConfig(); }
+PUSH MasterOff { myPc.MasterOff(); }
+PUSH DebugEnable { myPc.SetDebug(1); }
+RELEASE DebugEnable { myPc.SetDebug(0); }
+
+CHANGE ucmd$ { myPc.SendUserCommand(ucmd$); }
+CHANGE EnableChemReporting { myPc.SetEnableChemReporting(EnableChemReporting); }
+
+PUSH featureCircuitOn { myPc.SetFeatureCircuit(GETLASTMODIFIEDARRAYINDEX(), 1); }
+PUSH featureCircuitOff { myPc.SetFeatureCircuit(GETLASTMODIFIEDARRAYINDEX(), 0); }
+PUSH groupCircuitOn { myPc.SetGroupCircuit(GETLASTMODIFIEDARRAYINDEX(), 1); }
+PUSH groupCircuitOff { myPc.SetGroupCircuit(GETLASTMODIFIEDARRAYINDEX(), 0); }
+
+CHANGE bodyOnOffSet { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetBodyState(i, bodyOnOffSet[i]); }
+CHANGE bodyHeaterSet { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetBodyHeater(i, bodyHeaterSet[i]); }
+CHANGE body1HeaterMode { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetBodyHeaterWithMode(1, i, body1HeaterMode[i]); }
+CHANGE body2HeaterMode { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetBodyHeaterWithMode(2, i, body2HeaterMode[i]); }
+CHANGE bodyLotmpSet { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetBodyLotmp(i, bodyLotmpSet[i]); }
+CHANGE bodyHitmpSet { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetBodyHitmp(i, bodyHitmpSet[i]); }
+PUSH bodyLotempUp { myPc.OffsetBodyLotmp(GETLASTMODIFIEDARRAYINDEX(), 1); }
+PUSH bodyLotempDown { myPc.OffsetBodyLotmp(GETLASTMODIFIEDARRAYINDEX(), -1); }
+PUSH bodyHitempUp { myPc.OffsetBodyHitmp(GETLASTMODIFIEDARRAYINDEX(), 1); }
+PUSH bodyHitempDown { myPc.OffsetBodyHitmp(GETLASTMODIFIEDARRAYINDEX(), -1); }
+
+CHANGE bodyChlorPrimSet { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetChlorPrimary(i, bodyChlorPrimSet[i]); }
+CHANGE bodyChlorSecSet { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetChlorSecondary(i, bodyChlorSecSet[i]); }
+PUSH bodySuperChlorOn { myPc.SetSuperChlor(GETLASTMODIFIEDARRAYINDEX(), 1); }
+PUSH bodySuperChlorOff { myPc.SetSuperChlor(GETLASTMODIFIEDARRAYINDEX(), 0); }
+
+CHANGE bodyChemPhSet { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetChemPhSetpoint(i, bodyChemPhSet[i]); }
+CHANGE bodyChemOrpSet { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetChemOrpSetpoint(i, bodyChemOrpSet[i]); }
+CHANGE bodyChemCalcSet { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetChemCalcium(i, bodyChemCalcSet[i]); }
+CHANGE bodyChemCyacidSet { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetChemCyanuricAcid(i, bodyChemCyacidSet[i]); }
+CHANGE bodyChemAlkSet { INTEGER i; i = GETLASTMODIFIEDARRAYINDEX(); myPc.SetChemAlkalinity(i, bodyChemAlkSet[i]); }
+
+PUSH body1HeaterOff
+{
+    myPc.SetBody1HeaterOff();
+}
+
+PUSH body1SelectHeater
+{
+    INTEGER slot;
+    slot = GETLASTMODIFIEDARRAYINDEX();
+    myPc.SelectBody1Heater(slot);
+}
+
+PUSH body2HeaterOff
+{
+    myPc.SetBody2HeaterOff();
+}
+
+PUSH body2SelectHeater
+{
+    INTEGER slot;
+    slot = GETLASTMODIFIEDARRAYINDEX();
+    myPc.SelectBody2Heater(slot);
+}
+
+// -----------------------------------------------------------------------------
+// SIMPL# Event Handlers
+// -----------------------------------------------------------------------------
+
+FUNCTION UpdateBodyHeaterSelectedFb(INTEGER bodyId, INTEGER selectedIndex)
+{
+    INTEGER i;
+
+    IF (bodyId = 1)
+    {
+        body1SelectedHeater = selectedIndex;
+
+        IF (selectedIndex = 0)
+            body1HeaterOffFb = 1;
+        ELSE
+            body1HeaterOffFb = 0;
+
+        FOR (i = 1 TO 8)
+        {
+            IF (i = selectedIndex)
+                body1HeaterSelectedFb[i] = 1;
+            ELSE
+                body1HeaterSelectedFb[i] = 0;
+        }
+    }
+    ELSE IF (bodyId = 2)
+    {
+        body2SelectedHeater = selectedIndex;
+
+        IF (selectedIndex = 0)
+            body2HeaterOffFb = 1;
+        ELSE
+            body2HeaterOffFb = 0;
+
+        FOR (i = 1 TO 4)
+        {
+            IF (i = selectedIndex)
+                body2HeaterSelectedFb[i] = 1;
+            ELSE
+                body2HeaterSelectedFb[i] = 0;
+        }
+    }
+}
+
+EVENTHANDLER OnConnectionChangeHandler(IntelliCenterSimplPlusModule sender, UshortEventArgs args)
+{
+    connectedFb = args.Value;
+}
+
+EVENTHANDLER OnConfigBusyChangeHandler(IntelliCenterSimplPlusModule sender, UshortEventArgs args)
+{
+    configBusyFb = args.Value;
+}
+
+EVENTHANDLER OnServiceModeUpdateHandler(IntelliCenterSimplPlusModule sender, UshortEventArgs args)
+{
+    serviceModeFb = args.Value;
+}
+
+EVENTHANDLER OnUnitsUpdateHandler(IntelliCenterSimplPlusModule sender, UshortEventArgs args)
+{
+    unitsMetricFb = args.Value;
+}
+
+EVENTHANDLER OnAirTempUpdateHandler(IntelliCenterSimplPlusModule sender, AirTempEventArgs args)
+{
+    if (airTempFb != args.TempValue)
+        airTempFb = args.TempValue;
+
+    if (args.StatusText != gsLastAirStatus$)
+    {
+        airTempStatusFb$ = args.StatusText;
+        gsLastAirStatus$ = args.StatusText;
+    }
+}
+
+EVENTHANDLER OnClearConfigHandler(IntelliCenterSimplPlusModule sender, StringEventArgs args)
+{
+    INTEGER i;
+
+    if (body1SelectedHeater != 0) body1SelectedHeater = 0;
+    if (body2SelectedHeater != 0) body2SelectedHeater = 0;
+    body1HeaterOffFb = 0;
+    body2HeaterOffFb = 0;
+
+    if (airTempFb != 0) airTempFb = 0;
+    if (len(gsLastAirStatus$) > 0)
+    {
+        airTempStatusFb$ = "";
+        gsLastAirStatus$ = "";
+    }
+
+    FOR (i = 1 TO 60)
+    {
+        IF (circuitAvailableFb[i] = 1)
+        {
+            circuitName$[i] = "";
+            circuitAvailableFb[i] = 0;
+            circuitOnFb[i] = 0;
+        }
+
+        IF (i <= 2)
+        {
+            bodyHtmode[i] = "";
+            bodySrctype[i] = "";
+            bodyName[i] = "";
+            bodyOnOff[i] = 0;
+            bodyTemp[i] = 0;
+            bodyLotmp[i] = 0;
+            bodyHitmp[i] = 0;
+
+            IF (bodyChlorDefined[i] = 1)
+            {
+                bodyChlorDefined[i] = 0;
+                bodyChlorSNAME$Fb[i] = "";
+            }
+            IF (bodyChemDefined[i] = 1)
+            {
+                bodyChemDefined[i] = 0;
+                bodyChemSNAME$Fb[i] = "";
+            }
+        }
+
+        IF (i <= 8)
+        {
+            IF (body1HeaterAvailableFb[i] = 1)
+            {
+                body1HeaterNameFb[i] = "";
+                body1HeaterAvailableFb[i] = 0;
+                body1HeaterSupportsModeFb[i] = 0;
+                body1HeaterModeFb[i] = 0;
+            }
+            IF (body2HeaterAvailableFb[i] = 1)
+            {
+                body2HeaterNameFb[i] = "";
+                body2HeaterAvailableFb[i] = 0;
+                body2HeaterSupportsModeFb[i] = 0;
+                body2HeaterModeFb[i] = 0;
+            }
+            body1HeaterSelectedFb[i] = 0;
+            body2HeaterSelectedFb[i] = 0;
+
+        }
+
+        IF (i <= 30)
+        {
+            IF (featureCircuitAvailableFb[i] = 1)
+            {
+                featureCircuitName$[i] = "";
+                featureCircuitOnFb[i] = 0;
+                featureCircuitAvailableFb[i] = 0;
+            }
+            IF (groupCircuitAvailableFb[i] = 1)
+            {
+                groupCircuitName$[i] = "";
+                groupCircuitOnFb[i] = 0;
+                groupCircuitAvailableFb[i] = 0;
+            }
+        }
+
+	}
+}
+EVENTHANDLER OnFeatureCircuitAssignmentHandler(IntelliCenterSimplPlusModule sender, IndexedItemEventArgs args)
+{
+    if (args.Index >= 1 && args.Index <= 30)
+    {
+        featureCircuitName$[args.Index] = args.StringValue;
+        featureCircuitAvailableFb[args.Index] = args.UshortValue;
+    }
+}
+
+EVENTHANDLER OnFeatureCircuitUpdateHandler(IntelliCenterSimplPlusModule sender, IndexedItemEventArgs args)
+{
+    if (args.Index >= 1 && args.Index <= 30)
+        featureCircuitOnFb[args.Index] = args.UshortValue;
+}
+
+EVENTHANDLER OnGroupCircuitAssignmentHandler(IntelliCenterSimplPlusModule sender, IndexedItemEventArgs args)
+{
+    if (args.Index >= 1 && args.Index <= 30)
+    {
+        groupCircuitName$[args.Index] = args.StringValue;
+        groupCircuitAvailableFb[args.Index] = args.UshortValue;
+    }
+}
+
+EVENTHANDLER OnGroupCircuitUpdateHandler(IntelliCenterSimplPlusModule sender, IndexedItemEventArgs args)
+{
+    if (args.Index >= 1 && args.Index <= 30)
+        groupCircuitOnFb[args.Index] = args.UshortValue;
+}
+
+EVENTHANDLER OnCircuitAssignmentHandler(IntelliCenterSimplPlusModule sender, IndexedItemEventArgs args)
+{
+    if (args.Index >= 1 && args.Index <= 60)
+    {
+        circuitName$[args.Index] = args.StringValue;
+        circuitAvailableFb[args.Index] = args.UshortValue;
+    }
+}
+
+EVENTHANDLER OnBodyAssignmentCompleteHandler(IntelliCenterSimplPlusModule sender, BodyEventArgs args)
+{
+    INTEGER id, i, count;
+    id = args.BodyId;
+    if (id < 1 || id > 2) return;
+
+    count = args.GetNumberOfHeaters();
+    if (id = 1)
+    {
+        FOR (i = 1 TO count)
+        {
+            body1HeaterAvailableFb[i] = 1;
+            body1HeaterNameFb[i] = args.GetHeaterName(i - 1);
+            body1HeaterSupportsModeFb[i] = args.GetHeaterSupportsMode(i - 1);
+        }
+    }
+    else if (id = 2)
+    {
+        FOR (i = 1 TO count)
+        {
+            body2HeaterAvailableFb[i] = 1;
+            body2HeaterNameFb[i] = args.GetHeaterName(i - 1);
+            body2HeaterSupportsModeFb[i] = args.GetHeaterSupportsMode(i - 1);
+        }
+    }
+
+    UpdateBodyHeaterSelectedFb(id, args.SelectedHeater);
+
+    bodyName[id] = args.BodyName;
+    bodyLotmp[id] = args.LoTmp;
+    bodyHitmp[id] = args.HiTmp;
+    bodyHtmode[id] = args.HtMode;
+    bodySrctype[id] = args.SrcType;
+
+    bodyChlorDefined[id] = args.ChlorAssigned;
+    if (args.ChlorAssigned) bodyChlorSNAME$Fb[id] = args.ChlorName;
+
+    bodyChemDefined[id] = args.ChemAssigned;
+    if (args.ChemAssigned) bodyChemSNAME$Fb[id] = args.ChemName;
+}
+EVENTHANDLER OnBodyStatusUpdateHandler(IntelliCenterSimplPlusModule sender, BodyEventArgs args)
+{
+    if (args.BodyId >= 1 && args.BodyId <= 2) bodyOnOff[args.BodyId] = args.UshortData;
+}
+
+EVENTHANDLER OnBodyLotmpUpdateHandler(IntelliCenterSimplPlusModule sender, BodyEventArgs args)
+{
+    if (args.BodyId >= 1 && args.BodyId <= 2) bodyLotmp[args.BodyId] = args.UshortData;
+}
+
+EVENTHANDLER OnBodyHitmpUpdateHandler(IntelliCenterSimplPlusModule sender, BodyEventArgs args)
+{
+    if (args.BodyId >= 1 && args.BodyId <= 2) bodyHitmp[args.BodyId] = args.UshortData;
+}
+
+EVENTHANDLER OnBodyTempUpdateHandler(IntelliCenterSimplPlusModule sender, BodyEventArgs args)
+{
+    if (args.BodyId >= 1 && args.BodyId <= 2) bodyTemp[args.BodyId] = args.UshortData;
+}
+
+EVENTHANDLER OnBodyHtmodeUpdateHandler(IntelliCenterSimplPlusModule sender, BodyEventArgs args)
+{
+    if (args.BodyId >= 1 && args.BodyId <= 2) bodyHtmode[args.BodyId] = args.StringData;
+}
+
+EVENTHANDLER OnBodySrctypUpdateHandler(IntelliCenterSimplPlusModule sender, BodyEventArgs args)
+{
+    if (args.BodyId >= 1 && args.BodyId <= 2) bodySrctype[args.BodyId] = args.StringData;
+}
+
+EVENTHANDLER OnBodyHeaterUpdateHandler(IntelliCenterSimplPlusModule sender, BodyEventArgs args)
+{
+    INTEGER i;
+
+    UpdateBodyHeaterSelectedFb(args.BodyId, args.UshortData);
+
+    if (args.BodyId = 1)
+    {
+        FOR (i = 1 TO 8) body1HeaterModeFb[i] = 0;
+        if (args.UshortData >= 1 && args.UshortData <= 8)
+            body1HeaterModeFb[args.UshortData] = args.HeaterMode;
+    }
+    else if (args.BodyId = 2)
+    {
+        FOR (i = 1 TO 8) body2HeaterModeFb[i] = 0;
+        if (args.UshortData >= 1 && args.UshortData <= 8)
+            body2HeaterModeFb[args.UshortData] = args.HeaterMode;
+    }
+}
+EVENTHANDLER OnChlorStatusUpdateHandler(IntelliCenterSimplPlusModule sender, ChlorEventArgs args)
+{
+    INTEGER i;
+    i = args.BodyId;
+    if (i < 1 || i > 2) return;
+
+    bodyChlorPrimFb[i] = args.Prim;
+    bodyChlorSecFb[i] = args.Sec;
+    bodyChlorSaltFb[i] = args.Salt;
+    bodySuperchlorFb[i] = args.SuperChlor;
+    bodyChlorTimoutFb[i] = args.Timeout;
+
+    bodyChlorErrComms[i] = args.ErrComms;
+    bodyChlorErrCurrent[i] = args.ErrCurrent;
+    bodyChlorErrDevice[i] = args.ErrDevice;
+    bodyChlorErrSaltlo[i] = args.ErrSaltLo;
+    bodyChlorErrVerylo[i] = args.ErrVeryLo;
+    bodyChlorErrVoltage[i] = args.ErrVoltage;
+}
+
+EVENTHANDLER OnChemStatusUpdateHandler(IntelliCenterSimplPlusModule sender, ChemEventArgs args)
+{
+    INTEGER i;
+    i = args.BodyId;
+    if (i < 1 || i > 2) return;
+
+    bodyChemPhsetFb[i] = args.PhSet;
+    bodyChemPhreadFb[i] = args.PhVal;
+    bodyChemPhtnkFb[i] = args.PhTnk;
+    bodyChemPhfeedFb[i] = args.PhFed;
+    bodyChemPhfedtmFb[i] = args.PhTim;
+    bodyChemPhfedvolFb[i] = args.PhVol;
+
+    bodyChemOrpsetFb[i] = args.OrpSet;
+    bodyChemOrpreadFb[i] = args.OrpVal;
+    bodyChemOrptnkFb[i] = args.OrpTnk;
+    bodyChemOrpfeedFb[i] = args.OrpFed;
+    bodyChemOrpfedtmFb[i] = args.OrpTim;
+    bodyChemOrpfedvolFb[i] = args.OrpVol;
+
+    bodyChemCalcFb[i] = args.Calc;
+    bodyChemCyacidFb[i] = args.Cyacid;
+    bodyChemAlkFb[i] = args.Alk;
+    bodyChemSatindexFb[i] = args.SatIndex;
+    bodyChemSaltFb[i] = args.Salt;
+    bodyChemH20Temp[i] = args.WaterTemp;
+
+    bodyChemErrNoFlow[i] = args.ErrNoFlow;
+    bodyChemErrPhHi[i] = args.ErrPhHi;
+    bodyChemErrPhLo[i] = args.ErrPhLo;
+    bodyChemErrOrpHi[i] = args.ErrOrpHi;
+    bodyChemErrOrpLo[i] = args.ErrOrpLo;
+    bodyChemErrPhCont[i] = args.ErrPhCont;
+    bodyChemErrOrpCont[i] = args.ErrOrpCont;
+    bodyChemErrProbe[i] = args.ErrProbe;
+    bodyChemErrPhlock[i] = args.ErrPhLock;
+    bodyChemErrPhfed[i] = args.ErrPhFed;
+    bodyChemErrOrpfed[i] = args.ErrOrpFed;
+    bodyChemErrInvalid[i] = args.ErrInvalid;
+    bodyChemErrComms[i] = args.ErrComms;
+    bodyChemErrRs485[i] = args.ErrRs485;
+    bodyChemErrMemory[i] = args.ErrMemory;
+    bodyChemErrCalib[i] = args.ErrCalib;
+}
+
+PUSH circuitOn { myPc.SetCircuit(GETLASTMODIFIEDARRAYINDEX(), 1); }
+PUSH circuitOff { myPc.SetCircuit(GETLASTMODIFIEDARRAYINDEX(), 0); }
+
+EVENTHANDLER OnCircuitUpdateHandler(IntelliCenterSimplPlusModule sender, IndexedItemEventArgs args)
+{
+    if (args.Index >= 1 && args.Index <= 60)
+        circuitOnFb[args.Index] = args.UshortValue;
+}
+
+// -----------------------------------------------------------------------------
+// Main
+// -----------------------------------------------------------------------------
+
+FUNCTION Main()
+{
+    myPc.RegisterModuleId(ModuleID);
+	WaitForInitializationComplete();
+
+    REGISTEREVENT(myPc, OnConnectionChange, OnConnectionChangeHandler);
+    REGISTEREVENT(myPc, OnConfigBusyChange, OnConfigBusyChangeHandler);
+    REGISTEREVENT(myPc, OnClearConfig, OnClearConfigHandler);
+    REGISTEREVENT(myPc, OnServiceModeUpdate, OnServiceModeUpdateHandler);
+    REGISTEREVENT(myPc, OnUnitsUpdate, OnUnitsUpdateHandler);
+    REGISTEREVENT(myPc, OnAirTempUpdate, OnAirTempUpdateHandler);
+
+    REGISTEREVENT(myPc, OnFeatureCircuitAssignment, OnFeatureCircuitAssignmentHandler);
+    REGISTEREVENT(myPc, OnFeatureCircuitUpdate, OnFeatureCircuitUpdateHandler);
+    REGISTEREVENT(myPc, OnGroupCircuitAssignment, OnGroupCircuitAssignmentHandler);
+    REGISTEREVENT(myPc, OnGroupCircuitUpdate, OnGroupCircuitUpdateHandler);
+    REGISTEREVENT(myPc, OnCircuitAssignment, OnCircuitAssignmentHandler);
+    REGISTEREVENT(myPc, OnCircuitUpdate, OnCircuitUpdateHandler);
+
+    REGISTEREVENT(myPc, OnBodyAssignmentComplete, OnBodyAssignmentCompleteHandler);
+    REGISTEREVENT(myPc, OnBodyStatusUpdate, OnBodyStatusUpdateHandler);
+    REGISTEREVENT(myPc, OnBodyLotmpUpdate, OnBodyLotmpUpdateHandler);
+    REGISTEREVENT(myPc, OnBodyHitmpUpdate, OnBodyHitmpUpdateHandler);
+    REGISTEREVENT(myPc, OnBodyTempUpdate, OnBodyTempUpdateHandler);
+    REGISTEREVENT(myPc, OnBodyHtmodeUpdate, OnBodyHtmodeUpdateHandler);
+    REGISTEREVENT(myPc, OnBodyHeaterUpdate, OnBodyHeaterUpdateHandler);
+    REGISTEREVENT(myPc, OnBodySrctypUpdate, OnBodySrctypUpdateHandler);
+
+    REGISTEREVENT(myPc, OnChlorStatusUpdate, OnChlorStatusUpdateHandler);
+    REGISTEREVENT(myPc, OnChemStatusUpdate, OnChemStatusUpdateHandler);
+
+    myPc.SetEnableChemReporting(EnableChemReporting);
+    myPc.SetDefaultHybridHeatMode(DefaultHybridHeatMode);
+}

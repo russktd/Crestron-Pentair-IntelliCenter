@@ -1,0 +1,286 @@
+/*
+Dealer Name:  Koala T Design
+Programmer:  info@koalatdesign.com
+Comments:
+*/
+#SYMBOL_NAME "Pentair IntelliCenter Circuit Engine v1"
+#DEFAULT_VOLATILE
+#ENABLE_STACK_CHECKING
+#ENABLE_TRACE
+
+#USER_SIMPLSHARP_LIBRARY "Pentair-IntelliCenter"
+
+#HELP_BEGIN
+================================================================================
+Pentair IntelliCenter Circuit Engine v1 (SIMPL# / 3-Series & 4-Series)
+================================================================================
+
+OVERVIEW
+--------
+Companion module to the main Pentair IntelliCenter Engine. Provides dedicated
+on/off, dimmer level, and color-changing light show/mode control (IntelliBrite,
+SAM, GloBrite, etc.) for a single physical circuit without opening an additional
+TCP connection.
+
+Drop one instance per controlled light or dimmer circuit and link it to the
+main engine via MainModuleId. If the main engine has not finished initializing
+at startup, this module automatically retries attachment every 1 second and
+binds as soon as topology discovery completes.
+
+================================================================================
+PARAMETERS
+================================================================================
+MainModuleId
+    Matches the registered ID of the main Pentair IntelliCenter Engine module.
+    Default: 1d (the main engine auto-registers as ID 1 on startup).
+
+CircuitNumber
+    1-based physical circuit index matching the corresponding slot on the main
+    engine's circuitName$[1..60] output (e.g., 4d for Pool Light, 5d for Spa
+    Light). Default: 1d.
+
+================================================================================
+ANALOG INPUTS
+================================================================================
+circuitStatusSet
+    Controls circuit power state (writes CIRCUIT.STATUS):
+      0d - OFF
+      1d - ON
+
+setDimmer
+    Sets dimmer output percentage on dimmable light circuits (writes
+    CIRCUIT.ACT):
+      1d - 30%
+      2d - 40%
+      3d - 50%
+      4d - 60%
+      5d - 70%
+      6d - 75%
+      7d - 80%
+      8d - 90%
+      9d - 100%
+
+setUse
+    Sends color-light show, sync, or fixed-color commands (writes CIRCUIT.USE):
+      -- Sync / Control Commands --
+       1d - ROTATE  (Color Rotate)
+       2d - STOP    (Rotate Stop)
+       3d - SYNC    (Color Sync)
+       4d - SWIM    (Color Swim)
+       5d - HOLD    (Hold)
+       6d - RECALL  (Recall)
+       7d - MODE    (Mode)
+       8d - RESET   (Reset)
+       9d - THUMP   (Thump)
+      10d - (Unused)
+
+      -- Color Shows --
+      11d - COLORS  (SAM Color Mode)
+      12d - PARTY   (Party)
+      13d - ROMAN   (Romance)
+      14d - CARIB   (Caribbean)
+      15d - AMERCA  (American)
+      16d - SSET    (Sunset)
+      17d - ROYAL   (Royalty)
+
+      -- SAM Fixed Colors --
+      18d - BLUE    (SAM Blue)
+      19d - GREEN   (SAM Green)
+      20d - LTGRN   (SAM Light Green)
+      21d - RED     (SAM Red)
+      22d - LTRED   (SAM Light Red)
+      23d - MAGNTA  (SAM Magenta)
+      24d - AQUA    (SAM Aqua)
+      25d - WHITE   (SAM White)
+
+      -- IntelliBrite Fixed Colors --
+      26d - BLUER   (IntelliBrite Blue)
+      27d - GREENR  (IntelliBrite Green)
+      28d - REDR    (IntelliBrite Red)
+      29d - WHITER  (IntelliBrite White)
+      30d - MAGNTAR (IntelliBrite Magenta)
+
+    Note: Hold DebugEnable high on the main engine module and change colors
+    from the Pentair panel or app to verify the exact C000x.USE string in
+    Text Console if a fixture uses a firmware-specific code.
+
+================================================================================
+ANALOG OUTPUTS
+================================================================================
+circuitStatusFb
+    Live circuit power feedback:
+      0d - OFF
+      1d - ON
+
+dimmerStateFb
+    Live dimmer preset feedback (1d-9d matching the setDimmer table above).
+    Clears to 0d on disconnect or config reset.
+
+circuitUse
+    Live active color/show mode feedback (1d-30d matching the setUse table
+    above). Clears to 0d on disconnect or config reset.
+
+================================================================================
+SERIAL OUTPUTS
+================================================================================
+circuitSubtype
+    Reported IntelliCenter circuit subtype string (CIRCUIT.SUBTYP), such as
+    INTELLI, SAM, DIMMER, LIGHT, or GENERIC. Useful for driving touch panel
+    subpage visibility based on fixture capability.
+
+CIRCUIT SUBTYPE OUTPUTS (DIGITAL)
+---------------------------------
+Mutually exclusive flags decoded from Pentair SUBTYP. All outputs clear to 0
+on disconnect, refresh, or when the circuit index is unassigned.
+
+typeGenericFb       - High when SUBTYP is GENERIC or LEGACY (standard relay).
+typeStandardLightFb - High when SUBTYP is LIGHT (standard on/off pool light).
+typeMagicStreamFb   - High when SUBTYP is MAGIC2, MAGIC, or MAGSTRM
+                      (MagicStream laminar).
+typeIntelliBriteFb  - High when SUBTYP is INTELLI (IntelliBrite color LED).
+typeColorCascadeFb  - High when SUBTYP is CASCADE, COLOR, or CCASCADE
+                      (ColorCascade LED bubbler).
+typeDimmerFb        - High when SUBTYP is DIMMER or DIM (dimmable light).
+typeGloBriteColorFb - High when SUBTYP is GLOW (GloBrite color LED).
+typeGloBriteWhiteFb - High when SUBTYP is GLOWW (GloBrite white LED).
+typeSpillwayFb      - High when SUBTYP is SPILLWAY or SPILL (spillway mode).
+
+NOTES
+-----
+- If a panel reports an unmapped SUBTYP (such as CLEANER, SAM, or SAL), the
+  raw value still appears on circuitSubtype$ while all subtype flags stay 0.
+#HELP_END
+
+// -----------------------------------------------------------------------------
+// Inputs & Outputs
+// -----------------------------------------------------------------------------
+
+ANALOG_INPUT _SKIP_, _SKIP_, _SKIP_, circuitStatusSet;
+ANALOG_INPUT setDimmer;
+ANALOG_INPUT setUse;
+
+ANALOG_OUTPUT _SKIP_, circuitStatusFb;
+ANALOG_OUTPUT dimmerStateFb;
+ANALOG_OUTPUT circuitUse;
+STRING_OUTPUT circuitSubtype;
+
+DIGITAL_OUTPUT _SKIP_, _SKIP_, _SKIP_, typeGenericFb;
+DIGITAL_OUTPUT typeStandardLightFb;
+DIGITAL_OUTPUT typeMagicStreamFb;
+DIGITAL_OUTPUT typeIntelliBriteFb;
+DIGITAL_OUTPUT typeColorCascadeFb;
+DIGITAL_OUTPUT typeDimmerFb;
+DIGITAL_OUTPUT typeGloBriteColorFb;
+DIGITAL_OUTPUT typeGloBriteWhiteFb;
+DIGITAL_OUTPUT typeSpillwayFb;
+
+// -----------------------------------------------------------------------------
+// Parameters
+// -----------------------------------------------------------------------------
+
+INTEGER_PARAMETER MainModuleId;
+INTEGER_PARAMETER CircuitNumber;
+
+#BEGIN_PARAMETER_PROPERTIES MainModuleId
+    propValidUnits = unitDecimal;
+    propDefaultValue = 1d;
+#END_PARAMETER_PROPERTIES
+
+#BEGIN_PARAMETER_PROPERTIES CircuitNumber
+    propValidUnits = unitDecimal;
+    propDefaultValue = 1d;
+#END_PARAMETER_PROPERTIES
+
+// -----------------------------------------------------------------------------
+// Globals
+// -----------------------------------------------------------------------------
+
+IntelliCenterCircuitModule myCircuit;
+
+// -----------------------------------------------------------------------------
+// Input Handlers
+// -----------------------------------------------------------------------------
+
+CHANGE circuitStatusSet { myCircuit.SetCircuitStatus(circuitStatusSet); }
+CHANGE setDimmer        { myCircuit.SetDimmer(setDimmer); }
+CHANGE setUse           { myCircuit.SetUse(setUse); }
+
+// -----------------------------------------------------------------------------
+// SIMPL# Event Handlers
+// -----------------------------------------------------------------------------
+
+FUNCTION UpdateSubtypeOutputs(STRING rawSubtype)
+{
+    STRING s[32];
+
+    typeGenericFb       = 0;
+    typeStandardLightFb = 0;
+    typeMagicStreamFb   = 0;
+    typeIntelliBriteFb  = 0;
+    typeColorCascadeFb  = 0;
+    typeDimmerFb        = 0;
+    typeGloBriteColorFb = 0;
+    typeGloBriteWhiteFb = 0;
+    typeSpillwayFb      = 0;
+
+    IF (LEN(rawSubtype) = 0)
+        RETURN;
+
+    s = UPPER(rawSubtype);
+
+    IF (s = "GENERIC" || s = "LEGACY")
+        typeGenericFb = 1;
+    ELSE IF (s = "LIGHT")
+        typeStandardLightFb = 1;
+    ELSE IF (s = "MAGIC2" || s = "MAGIC" || s = "MAGSTRM")
+        typeMagicStreamFb = 1;
+    ELSE IF (s = "INTELLI")
+        typeIntelliBriteFb = 1;
+    ELSE IF (s = "CASCADE" || s = "COLOR" || s = "CCASCADE")
+        typeColorCascadeFb = 1;
+    ELSE IF (s = "DIMMER" || s = "DIM")
+        typeDimmerFb = 1;
+    ELSE IF (s = "GLOW")
+        typeGloBriteColorFb = 1;
+    ELSE IF (s = "GLOWW")
+        typeGloBriteWhiteFb = 1;
+    ELSE IF (s = "SPILLWAY" || s = "SPILL")
+        typeSpillwayFb = 1;
+}
+
+EVENTHANDLER OnStatusChangeHandler(IntelliCenterCircuitModule sender, UshortEventArgs args)
+{
+    circuitStatusFb = args.Value;
+}
+
+EVENTHANDLER OnDimmerChangeHandler(IntelliCenterCircuitModule sender, UshortEventArgs args)
+{
+    dimmerStateFb = args.Value;
+}
+
+EVENTHANDLER OnUseChangeHandler(IntelliCenterCircuitModule sender, UshortEventArgs args)
+{
+    circuitUse = args.Value;
+}
+
+EVENTHANDLER OnSubtypeChangeHandler(IntelliCenterCircuitModule sender, StringEventArgs args)
+{
+    circuitSubtype = args.Value;
+	UpdateSubtypeOutputs(args.Value);
+}
+
+// -----------------------------------------------------------------------------
+// Main
+// -----------------------------------------------------------------------------
+
+FUNCTION Main()
+{
+    WaitForInitializationComplete();
+
+    REGISTEREVENT(myCircuit, OnStatusChange, OnStatusChangeHandler);
+    REGISTEREVENT(myCircuit, OnDimmerChange, OnDimmerChangeHandler);
+    REGISTEREVENT(myCircuit, OnUseChange, OnUseChangeHandler);
+    REGISTEREVENT(myCircuit, OnSubtypeChange, OnSubtypeChangeHandler);
+
+    myCircuit.Initialize(MainModuleId, CircuitNumber);
+}
