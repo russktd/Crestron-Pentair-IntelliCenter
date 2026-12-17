@@ -16,3 +16,9 @@ Two-way TCP/IP control and real-time feedback module for Pentair IntelliCenter p
 
 ## Disclaimer
 This module has **not been fully tested with IntelliChem** or every possible auxiliary/pump hardware configuration. It is provided as-is without warranty—please test thoroughly on your target system and **use at your own risk**.
+
+## Acknowledgments
+Protocol logic and reference architecture adapted from [joyfulhouse/pyintellicenter](https://github.com/joyfulhouse/pyintellicenter), licensed under the MIT License.
+
+
+
